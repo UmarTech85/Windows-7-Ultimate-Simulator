@@ -7,6 +7,8 @@ import {
   Pause,
   Play,
   Repeat,
+  Shuffle,
+  Trash2,
   SkipBack,
   SkipForward,
   Square,
@@ -26,6 +28,7 @@ export const MediaPlayerApp: React.FC = () => {
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isRepeating, setIsRepeating] = useState(false);
+  const [isShuffling, setIsShuffling] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [isCompact, setIsCompact] = useState(true);
@@ -215,10 +218,21 @@ export const MediaPlayerApp: React.FC = () => {
     setIsPlaying(true);
   };
 
+  const pickNextIndex = (currentIndex: number) => {
+    if (tracks.length < 2) return currentIndex;
+    if (isShuffling) {
+      const choices = tracks.map((_, index) => index).filter((index) => index !== currentIndex);
+      return choices[Math.floor(Math.random() * choices.length)];
+    }
+    return currentIndex < tracks.length - 1 ? currentIndex + 1 : -1;
+  };
+
   const handleNext = () => {
-    if (activeIndex < tracks.length - 1) {
-      setActiveIndex((index) => Math.min(tracks.length - 1, index + 1));
+    const nextIndex = pickNextIndex(activeIndex);
+    if (nextIndex >= 0) {
+      setActiveIndex(nextIndex);
       setIsPlaying(true);
+      setPlaybackError('');
       return;
     }
     if (audioRef.current) audioRef.current.currentTime = 0;
@@ -226,12 +240,60 @@ export const MediaPlayerApp: React.FC = () => {
   };
 
   const handleEnded = () => {
-    if (activeIndex < tracks.length - 1) {
-      setActiveIndex((index) => index + 1);
+    const nextIndex = pickNextIndex(activeIndex);
+    if (nextIndex >= 0) {
+      setActiveIndex(nextIndex);
       return;
     }
     setIsPlaying(false);
     setCurrentTime(0);
+  };
+
+  const removeTrack = (index: number) => {
+    const removed = tracks[index];
+    if (!removed) return;
+    URL.revokeObjectURL(removed.url);
+    objectUrlsRef.current = objectUrlsRef.current.filter((url) => url !== removed.url);
+    const nextTracks = tracks.filter((_, trackIndex) => trackIndex !== index);
+    setTracks(nextTracks);
+    if (nextTracks.length === 0) {
+      setActiveIndex(0);
+      setIsPlaying(false);
+      setCurrentTime(0);
+      setDuration(0);
+      setPlaybackError('');
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.removeAttribute('src');
+        audioRef.current.load();
+      }
+      return;
+    }
+    if (index < activeIndex) {
+      setActiveIndex(activeIndex - 1);
+    } else if (index === activeIndex) {
+      setActiveIndex(Math.min(index, nextTracks.length - 1));
+      setCurrentTime(0);
+      setDuration(0);
+      setIsPlaying(true);
+    }
+  };
+
+  const clearPlaylist = () => {
+    tracks.forEach((track) => URL.revokeObjectURL(track.url));
+    objectUrlsRef.current = objectUrlsRef.current.filter((url) => !tracks.some((track) => track.url === url));
+    setTracks([]);
+    setActiveIndex(0);
+    setIsPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setPlaybackError('');
+    setIsQueueOpen(false);
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.removeAttribute('src');
+      audioRef.current.load();
+    }
   };
 
   const formatTime = (seconds: number) => {
@@ -246,6 +308,7 @@ export const MediaPlayerApp: React.FC = () => {
       <ol aria-label="Playlist" className="flex flex-col gap-1">
         {tracks.map((track, index) => (
           <li key={track.id}>
+            <div className="flex min-w-0 items-center gap-1">
             <button
               type="button"
               aria-current={index === activeIndex ? 'true' : 'false'}
@@ -255,7 +318,7 @@ export const MediaPlayerApp: React.FC = () => {
                 setPlaybackError('');
                 setIsQueueOpen(false);
               }}
-              className="flex w-full min-w-0 items-center gap-2 rounded-xl px-2 py-2 text-left text-[11px] text-slate-600 transition-colors hover:bg-white/80 hover:text-[#123b61] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 aria-[current=true]:bg-[#d8ecf9] aria-[current=true]:text-[#123b61]"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-2 text-left text-[11px] text-slate-600 transition-colors hover:bg-white/80 hover:text-[#123b61] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 aria-[current=true]:bg-[#d8ecf9] aria-[current=true]:text-[#123b61]"
             >
               <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#2484c2] shadow-sm">
                 {index === activeIndex && isPlaying ? <Music2 className="size-3.5" aria-hidden="true" /> : <Disc3 className="size-3.5" aria-hidden="true" />}
@@ -265,6 +328,16 @@ export const MediaPlayerApp: React.FC = () => {
                 {!compact && <span className="mt-0.5 block text-[10px] text-slate-400">Local audio</span>}
               </span>
             </button>
+            <button
+              type="button"
+              aria-label={`Remove ${track.file.name}`}
+              title="Remove from playlist"
+              onClick={() => removeTrack(index)}
+              className="flex size-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            >
+              <Trash2 className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
           </li>
         ))}
       </ol>
@@ -379,10 +452,13 @@ export const MediaPlayerApp: React.FC = () => {
               className="absolute inset-x-3 bottom-3 z-[3] max-h-[72%] overflow-auto rounded-xl border border-white/90 bg-[#f4f9fc]/95 p-2 shadow-xl backdrop-blur-md"
             >
               <div className="mb-1 flex items-center justify-between px-1">
-                <h2 className="text-[10px] font-semibold uppercase tracking-wider text-blue-100/70">Playlist</h2>
-                <button type="button" aria-label="Close playlist" onClick={() => setIsQueueOpen(false)} className="rounded p-1 text-slate-300 hover:bg-white/10 hover:text-white">
+                <h2 className="text-[10px] font-semibold uppercase tracking-wider text-[#365d7d]">Playlist</h2>
+                <div className="flex items-center gap-1">
+                  <button type="button" onClick={clearPlaylist} disabled={tracks.length === 0} className="rounded px-2 py-1 text-[9px] font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-40">Clear</button>
+                  <button type="button" aria-label="Close playlist" onClick={() => setIsQueueOpen(false)} className="rounded p-1 text-slate-300 hover:bg-white/10 hover:text-white">
                   <X className="size-3.5" aria-hidden="true" />
-                </button>
+                  </button>
+                </div>
               </div>
               {renderTrackList(true)}
             </div>
@@ -398,7 +474,10 @@ export const MediaPlayerApp: React.FC = () => {
               <h2 className="text-[11px] font-semibold text-[#234868]">Playlist</h2>
               <p className="text-[9px] font-medium tracking-[0.14em] text-[#718ca2]">UP NEXT</p>
             </div>
-            <span className="rounded-full border border-white bg-white/80 px-2 py-0.5 text-[9px] font-semibold text-[#49718e] shadow-sm">{tracks.length}</span>
+            <div className="flex items-center gap-1.5">
+              <button type="button" onClick={clearPlaylist} disabled={tracks.length === 0} className="rounded-md px-2 py-1 text-[9px] font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-40">Clear</button>
+              <span className="rounded-full border border-white bg-white/80 px-2 py-0.5 text-[9px] font-semibold text-[#49718e] shadow-sm">{tracks.length}</span>
+            </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
             {renderTrackList()}
@@ -431,6 +510,16 @@ export const MediaPlayerApp: React.FC = () => {
         </div>
 
         <div className="mt-2 flex items-center justify-between gap-1">
+          <button
+            type="button"
+            aria-label="Shuffle playlist"
+            aria-pressed={isShuffling}
+            onClick={() => setIsShuffling((shuffle) => !shuffle)}
+            disabled={tracks.length < 2}
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-[#b6cad9] bg-white/55 text-[#587a96] transition hover:bg-white aria-pressed:border-[#4b9bc8] aria-pressed:bg-[#d8effb] aria-pressed:text-[#146c9e] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+          >
+            <Shuffle className="size-4" aria-hidden="true" />
+          </button>
           <button
             type="button"
             aria-label="Repeat track"
