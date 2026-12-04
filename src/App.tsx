@@ -32,6 +32,7 @@ import { CommandPromptApp } from './components/apps/CommandPromptApp';
 import { ControlPanelApp } from './components/apps/ControlPanelApp';
 import { PersonalizationApp } from './components/apps/PersonalizationApp';
 import { RunDialog } from './components/apps/RunDialog';
+import { RecycleBinApp } from './components/apps/RecycleBinApp';
 
 const INITIAL_SHORTCUTS: DesktopShortcut[] = [
   { id: 'sc-computer', appId: 'computer', name: 'Computer', icon: '🖥️' },
@@ -116,7 +117,9 @@ export default function App() {
     const offsetIndex = windows.length % 6;
     const defaultX = appId === 'media' && screenWidth <= 720
       ? Math.max(8, (screenWidth - width) / 2)
-      : Math.max(20, 80 + offsetIndex * 32);
+      : appId === 'recycle' && screenWidth <= 720
+        ? Math.max(8, (screenWidth - width) / 2)
+        : Math.max(20, 80 + offsetIndex * 32);
     const defaultY = Math.max(20, 45 + offsetIndex * 28);
 
     setHighestZ(prev => {
@@ -277,15 +280,7 @@ export default function App() {
       case 'run':
         return <RunDialog onRun={handleRunCommand} onClose={() => closeWindow(win.id)} />;
       case 'recycle':
-        return (
-          <div className="flex flex-col h-full bg-white p-8 items-center justify-center text-center select-none text-slate-600">
-            <span className="text-6xl mb-3 filter drop-shadow-md">🗑️</span>
-            <h2 className="text-base font-semibold text-slate-800">The Recycle Bin is empty</h2>
-            <p className="text-xs text-slate-400 mt-1 max-w-sm">
-              Items deleted from the simulated computer will appear here. No real system files are ever touched.
-            </p>
-          </div>
-        );
+        return <RecycleBinApp />;
       case 'help':
         return (
           <div className="flex flex-col h-full bg-white select-none text-[#1b324b] p-6 overflow-y-auto">
